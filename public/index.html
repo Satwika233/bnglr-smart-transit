@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Namma Bengaluru Smart Transit System</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+    <!-- Top Navigation Bar -->
+    <header class="topbar">
+        <div class="brand">
+            <button id="menuToggleBtn" class="icon-btn" aria-label="Toggle Menu">☰</button>
+            <div>
+                <h1>Namma Bengaluru Smart Transit</h1>
+                <span class="badge-sim">GPS & Crowd: Simulated Telemetry • Routes & Emergency: Verified BLR Data</span>
+            </div>
+        </div>
+
+        <!-- Accessibility Quick Toolbar -->
+        <div class="a11y-bar">
+            <button class="a11y-btn" onclick="toggleLargeText()" title="Increase Text Size">A+ Large Text</button>
+            <button class="a11y-btn" onclick="toggleHighContrast()" title="High Contrast Mode">◐ Contrast</button>
+            <button class="a11y-btn" onclick="speakSummary()" title="Read Screen Summary Aloud">🔊 Voice Guide</button>
+            <button class="sos-top-btn" onclick="switchTab('emergency')">🚨 SOS</button>
+        </div>
+    </header>
+
+    <div class="layout">
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar" id="sidebar">
+            <button id="sidebarCloseBtn" class="sidebar-close-btn" aria-label="Close Menu" onclick="document.getElementById('sidebar').classList.remove('open')">✕ Close Menu</button>
+            <div class="user-card" id="sidebarUserCard">
+                <strong id="sidebarUserName">Guest Passenger</strong>
+                <small id="sidebarUserRole">Log in for booking & SOS</small>
+            </div>
+            <nav>
+                <button class="nav-item active" data-tab="live-map" onclick="switchTab('live-map')">🗺️ Live Bus Tracking & Map</button>
+                <button class="nav-item" data-tab="search-routes" onclick="switchTab('search-routes')">🚌 Search Routes & Crowds</button>
+                <button class="nav-item" data-tab="ai-optimizer" onclick="switchTab('ai-optimizer')">🧠 AI Route Optimizer</button>
+                <button class="nav-item" data-tab="book-ticket" onclick="switchTab('book-ticket')">🎫 Book Bus / Metro Ticket</button>
+                <button class="nav-item" data-tab="dashboard" onclick="switchTab('dashboard')">👤 Passenger Dashboard</button>
+                <button class="nav-item" data-tab="notifications" onclick="switchTab('notifications')">🔔 Alerts & Notifications</button>
+                <button class="nav-item" data-tab="emergency" onclick="switchTab('emergency')">🚨 Emergency & SOS</button>
+                <button class="nav-item admin-only" data-tab="admin" id="adminNavBtn" style="display:none;" onclick="switchTab('admin')">⚙️ Admin Control Panel</button>
+            </nav>
+            <div class="sidebar-footer">
+                <button id="authOpenBtn" class="btn-primary full" onclick="switchTab('auth')">Login / Register</button>
+                <button id="logoutBtn" class="btn-secondary full" style="display:none;" onclick="logout()">Logout</button>
+            </div>
+        </aside>
+
+        <!-- Main Workspace -->
+        <main class="main-content">
+            <!-- TAB 1: LIVE BUS TRACKING & INTERACTIVE MAP -->
+            <section id="tab-live-map" class="tab-panel active">
+                <div class="panel-header">
+                    <h2>Live Bengaluru Bus & Metro Tracking</h2>
+                    <div class="inline-actions">
+                        <button class="btn-primary" onclick="detectUserLocation()">📍 Use My Real GPS</button>
+                        <select id="hubSelector" onchange="setPresetHub()">
+                            <option value="12.9177,77.6238">Hub: Central Silk Board</option>
+                            <option value="12.9767,77.5713">Hub: Majestic (KBS)</option>
+                            <option value="12.9784,77.6408">Hub: Indiranagar</option>
+                            <option value="13.0358,77.5970">Hub: Hebbal Flyover</option>
+                            <option value="12.8498,77.6647">Hub: Electronic City</option>
+                            <option value="12.9855,77.7361">Hub: Whitefield / ITPL</option>
+                            <option value="12.9295,77.5801">Hub: Jayanagar</option>
+                            <option value="13.1986,77.7066">Hub: Kempegowda Airport (BLR)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="grid-map">
+                    <div class="card">
+                        <div class="card-title">
+                            <span>Interactive OpenStreetMap (Auto-refreshing every 3s)</span>
+                            <small id="gpsStatusLabel">Location: Central Silk Board</small>
+                        </div>
+                        <div id="map"></div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-title"><span>Nearby Buses & Stops</span></div>
+                        <h4>Closest Active Vehicles</h4>
+                        <div id="nearbyBusesContainer" class="scroll-list"></div>
+                        <h4 style="margin-top:1rem;">Nearest Bus Stops & Stations</h4>
+                        <div id="nearbyStopsContainer" class="scroll-list"></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 2: SEARCH ROUTES & CROWD PREDICTION -->
+            <section id="tab-search-routes" class="tab-panel">
+                <div class="panel-header">
+                    <h2>Search Bus Routes, Timings & Crowd Predictions</h2>
+                </div>
+                <div class="card">
+                    <div class="form-row">
+                        <input type="text" id="routeSearchInput" placeholder="Search by source, destination, route no (500-D, KIA-9), or stop..." onkeyup="loadRoutes()" />
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="wheelchairFilter" onchange="loadRoutes()" /> ♿ Wheelchair Accessible Only
+                        </label>
+                    </div>
+                </div>
+                <div id="routesListContainer" class="cards-grid"></div>
+            </section>
+
+            <!-- TAB 3: AI ROUTE OPTIMIZER -->
+            <section id="tab-ai-optimizer" class="tab-panel">
+                <div class="panel-header">
+                    <h2>AI-Based Route Optimisation Engine</h2>
+                </div>
+                <div class="card">
+                    <div class="form-row" style="margin-bottom:0.85rem;">
+                        <input type="text" id="aiOptFilterInput" placeholder="Filter stops or routes (e.g. Electronic City, Whitefield, Airport, METRO-YELLOW, 500-D)..." />
+                    </div>
+                    <div class="form-grid">
+                        <div>
+                            <label>Boarding Stop</label>
+                            <select id="optFromSelect"></select>
+                        </div>
+                        <div>
+                            <label>Destination Stop</label>
+                            <select id="optToSelect"></select>
+                        </div>
+                        <div>
+                            <label>Optimisation Priority</label>
+                            <select id="optPrefSelect">
+                                <option value="fastest">Fastest (Traffic-Aware)</option>
+                                <option value="shortest">Shortest Distance</option>
+                                <option value="min_transfers">Minimum Transfers</option>
+                                <option value="less_crowded">Least Crowded Bus</option>
+                            </select>
+                        </div>
+                        <div style="display:flex; align-items:flex-end;">
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="optWheelchair" /> ♿ Accessible Route
+                            </label>
+                        </div>
+                    </div>
+                    <button class="btn-primary" style="margin-top:0.8rem;" onclick="runRouteOptimizer()">Find Optimal Journey</button>
+                </div>
+                <div id="optimizerResultsContainer"></div>
+            </section>
+
+            <!-- TAB 4: TICKET BOOKING (BUS & METRO) -->
+            <section id="tab-book-ticket" class="tab-panel">
+                <div class="panel-header">
+                    <h2>Online Bus & Metro Ticket Booking</h2>
+                    <div class="mode-switch" role="group" aria-label="Select Transit Mode">
+                        <button type="button" class="mode-pill active" data-mode="ALL" onclick="setBookingMode('ALL')">All Modes</button>
+                        <button type="button" class="mode-pill" data-mode="METRO" onclick="setBookingMode('METRO')">🚇 Namma Metro</button>
+                        <button type="button" class="mode-pill" data-mode="BMTC" onclick="setBookingMode('BMTC')">🚌 BMTC Bus</button>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="form-row" style="margin-bottom:0.85rem;">
+                        <input type="text" id="bookFilterInput" placeholder="Filter by place, station, route or bus no (e.g. Electronic City, Whitefield, Airport, METRO-YELLOW, 500-D)..." oninput="renderBookingRouteOptions()" />
+                    </div>
+                    <div class="form-grid">
+                        <div>
+                            <label id="bookRouteLabel">Select Route / Metro Line</label>
+                            <select id="bookRouteSelect" onchange="updateBookingStopsAndBuses()"></select>
+                        </div>
+                        <div>
+                            <label id="bookBusLabel">Select Bus / Metro Train</label>
+                            <select id="bookBusSelect" onchange="updateBookingFarePreview()"></select>
+                        </div>
+                        <div>
+                            <label id="bookBoardingLabel">Boarding Stop / Station</label>
+                            <select id="bookBoardingSelect" onchange="updateBookingFarePreview()"></select>
+                        </div>
+                        <div>
+                            <label id="bookDestLabel">Destination Stop / Station</label>
+                            <select id="bookDestSelect" onchange="updateBookingFarePreview()"></select>
+                        </div>
+                        <div>
+                            <label>Ticket Type</label>
+                            <select id="bookTicketTypeSelect" onchange="updateBookingFarePreview()">
+                                <option value="SINGLE">Single Journey QR</option>
+                                <option value="RETURN">Return Journey QR</option>
+                                <option value="DAY_PASS">Day Pass (Unlimited)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label>Passengers</label>
+                            <select id="bookPassengersSelect" onchange="updateBookingFarePreview()">
+                                <option value="1">1 Passenger</option>
+                                <option value="2">2 Passengers</option>
+                                <option value="3">3 Passengers</option>
+                                <option value="4">4 Passengers</option>
+                                <option value="5">5 Passengers</option>
+                                <option value="6">6 Passengers</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label>Journey Date</label>
+                            <input type="date" id="bookDateInput" />
+                        </div>
+                    </div>
+                    <div id="farePreviewBox" class="fare-preview">Calculating fare...</div>
+                    <button class="btn-primary" style="margin-top:0.8rem;" onclick="bookTicket()">Confirm & Generate QR Ticket</button>
+                </div>
+
+                <div id="latestTicketBox"></div>
+            </section>
+
+            <!-- TAB 5: PASSENGER DASHBOARD & PROFILE -->
+            <section id="tab-dashboard" class="tab-panel">
+                <div class="panel-header">
+                    <h2>Passenger Dashboard, Favourites & Booking History</h2>
+                </div>
+                <div class="grid-two">
+                    <div class="card">
+                        <h3>Profile & Accessibility Preferences</h3>
+                        <div class="form-stack">
+                            <input type="text" id="profName" placeholder="Full Name" />
+                            <input type="text" id="profPhone" placeholder="Phone Number" />
+                            <input type="text" id="profEmergName" placeholder="Emergency Contact Name" />
+                            <input type="text" id="profEmergPhone" placeholder="Emergency Contact Phone" />
+                            <label class="checkbox-label"><input type="checkbox" id="profWheelchair" /> Require Wheelchair Accessible Buses</label>
+                            <button class="btn-primary" onclick="saveProfile()">Save Profile</button>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <h3>Saved Favourite Routes & Stops</h3>
+                        <h4>Favourite Routes</h4>
+                        <div id="favRoutesList"></div>
+                        <h4 style="margin-top:1rem;">Favourite Stops</h4>
+                        <div id="favStopsList"></div>
+                    </div>
+                </div>
+
+                <div class="card" style="margin-top:1rem;">
+                    <h3>Upcoming Journeys & Ticket History</h3>
+                    <div id="bookingHistoryContainer"></div>
+                </div>
+            </section>
+
+            <!-- TAB 6: NOTIFICATIONS -->
+            <section id="tab-notifications" class="tab-panel">
+                <div class="panel-header">
+                    <h2>Live Service Alerts, Delays & Booking Notifications</h2>
+                    <button class="btn-secondary" onclick="loadNotifications()">Refresh Alerts</button>
+                </div>
+                <div id="notificationsContainer"></div>
+            </section>
+
+            <!-- TAB 7: EMERGENCY ASSISTANCE -->
+            <section id="tab-emergency" class="tab-panel">
+                <div class="panel-header">
+                    <h2>Emergency Assistance & Passenger Safety (Bengaluru)</h2>
+                </div>
+                <div class="grid-two">
+                    <div class="card sos-card">
+                        <h3>🚨 Instant SOS & Incident Report</h3>
+                        <p>Triggers immediate alert with your live GPS coordinates to the Transit Control Room and shares journey details with your emergency contact.</p>
+                        <select id="emergType" style="margin-bottom:0.6rem; width:100%;">
+                            <option value="SOS_EMERGENCY">🚨 SOS Emergency (Immediate Help)</option>
+                            <option value="UNSAFE_SITUATION">⚠️ Report Unsafe Situation / Harassment</option>
+                            <option value="MEDICAL">🏥 Medical Assistance Needed</option>
+                        </select>
+                        <input type="text" id="emergBusNo" placeholder="Bus Number (e.g. KA-57-F-1842)" style="margin-bottom:0.6rem; width:100%;" />
+                        <textarea id="emergDesc" rows="3" placeholder="Describe situation or landmark..." style="width:100%; margin-bottom:0.6rem;"></textarea>
+                        <button class="sos-big-btn" onclick="triggerSOS()">TRIGGER SOS & SHARE LIVE LOCATION</button>
+                    </div>
+
+                    <div class="card">
+                        <h3>Verified Bengaluru Emergency Helplines</h3>
+                        <div id="helplinesList"></div>
+                        <h4 style="margin-top:1rem;">Nearby Hospitals & Police Stations</h4>
+                        <div id="nearbyEmergencyServicesList"></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 8: AUTH (LOGIN / REGISTER) -->
+            <section id="tab-auth" class="tab-panel">
+                <div class="grid-two">
+                    <div class="card">
+                        <h3>Passenger / Admin Login</h3>
+                        <p><small>Demo Passenger: <b>ananya@bnglr.in</b> / <b>123456</b><br>Demo Admin: <b>admin@bnglr.in</b> / <b>admin123</b></small></p>
+                        <div class="form-stack">
+                            <input type="email" id="loginEmail" value="ananya@bnglr.in" placeholder="Email" />
+                            <input type="password" id="loginPassword" value="123456" placeholder="Password" />
+                            <button class="btn-primary" onclick="loginUser()">Login</button>
+                        </div>
+                    </div>
+                    <div class="card">
+                        <h3>New Passenger Registration</h3>
+                        <div class="form-stack">
+                            <input type="text" id="regName" placeholder="Full Name" />
+                            <input type="email" id="regEmail" placeholder="Email Address" />
+                            <input type="text" id="regPhone" placeholder="Mobile Number (+91...)" />
+                            <input type="password" id="regPassword" placeholder="Create Password" />
+                            <button class="btn-secondary" onclick="registerUser()">Create Account</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 9: ADMIN DASHBOARD -->
+            <section id="tab-admin" class="tab-panel">
+                <div class="panel-header">
+                    <h2>Admin Transit Operations & Fleet Control</h2>
+                    <button class="btn-primary" onclick="loadAdminDashboard()">Refresh Analytics</button>
+                </div>
+
+                <!-- Summary Stats -->
+                <div class="stats-row" id="adminStatsRow"></div>
+
+                <!-- Recent Ticket Booking Alerts -->
+                <div class="card" style="margin-top:1rem;">
+                    <h3>Recent Ticket Booking Notifications</h3>
+                    <div id="adminBookingAlerts"></div>
+                </div>
+
+                <!-- Chart.js Occupancy & Fleet Analytics -->
+                <div class="grid-two" style="margin-top:1rem;">
+                    <div class="card">
+                        <h3>Fleet Occupancy Analytics</h3>
+                        <canvas id="occupancyChart" height="170"></canvas>
+                    </div>
+                    <div class="card">
+                        <h3>Add New Bus to Fleet</h3>
+                        <div class="form-stack">
+                            <input type="text" id="newBusNumber" placeholder="Bus Reg No (e.g. KA-57-F-7788)" />
+                            <input type="text" id="newBusType" placeholder="Type (e.g. BMTC Vajra AC)" />
+                            <select id="newBusRouteId"></select>
+                            <input type="text" id="newBusDriver" placeholder="Driver Name" />
+                            <input type="number" id="newBusCapacity" value="45" placeholder="Capacity" />
+                            <label class="checkbox-label"><input type="checkbox" id="newBusWheelchair" checked /> Wheelchair Accessible</label>
+                            <button class="btn-primary" onclick="adminAddBus()">Add Bus</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Manage Fleet Table -->
+                <div class="card" style="margin-top:1rem;">
+                    <h3>Manage Fleet, Drivers & Availability</h3>
+                    <div class="table-wrap">
+                        <table id="adminBusesTable">
+                            <thead>
+                                <tr>
+                                    <th>Bus No</th>
+                                    <th>Route</th>
+                                    <th>Driver</th>
+                                    <th>Occupancy</th>
+                                    <th>Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Broadcast Route Delay / Alert -->
+                <div class="card" style="margin-top:1rem;">
+                    <h3>Manage Route Status & Broadcast Delay Alerts</h3>
+                    <div class="form-row">
+                        <select id="adminAlertRouteId"></select>
+                        <select id="adminAlertStatus">
+                            <option value="ON_TIME">ON_TIME</option>
+                            <option value="DELAYED">DELAYED</option>
+                            <option value="DIVERTED">DIVERTED</option>
+                            <option value="CANCELLED">CANCELLED</option>
+                        </select>
+                        <input type="text" id="adminAlertMsg" placeholder="Alert message for passengers..." />
+                        <button class="btn-primary" onclick="adminUpdateRouteAlert()">Update & Notify</button>
+                    </div>
+                </div>
+
+                <!-- Emergency Alerts Monitor -->
+                <div class="card" style="margin-top:1rem;">
+                    <h3>Live SOS & Safety Incident Log</h3>
+                    <div id="adminSosLog"></div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
